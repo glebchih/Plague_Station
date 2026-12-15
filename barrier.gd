@@ -1,28 +1,29 @@
 extends Node3D
 class_name Barrier
-# Барьер «Изоляция»: пропускает только охотника, пульсирует
+# Барьер "Изоляция": пульсирующая стена на 12 сек
+var life := 12.0
+var mesh_i: MeshInstance3D
+var t := 0.0
 
-var life := 10.0
-var mesh: MeshInstance3D
-var pulse_t := 0.0
+func _ready():
+	add_to_group("barriers")
+	mesh_i = MeshInstance3D.new()
+	var bm := BoxMesh.new(); bm.size = Vector3(6.0, 3.0, 0.3)
+	mesh_i.mesh = bm
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.5, 0.1, 0.6, 0.35)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.emission_enabled = true
+	mat.emission = Color(0.7, 0.2, 0.9)
+	mesh_i.material_override = mat
+	mesh_i.position.y = 1.5
+	add_child(mesh_i)
 
-func build() -> void:
-	mesh = MeshInstance3D.new()
-	var bm := BoxMesh.new(); bm.size = Vector3(3.0, 2.6, 0.15)
-	mesh.mesh = bm
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.4, 0.2, 0.8, 0.35)
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.emission_enabled = true
-	m.emission = Color(0.5, 0.2, 0.9)
-	mesh.material_override = m
-	mesh.position.y = 1.3
-	add_child(mesh)
+func _process(dt):
+	t += dt
+	life -= dt
+	var mat: StandardMaterial3D = mesh_i.material_override
+	mat.emission_energy_multiplier = 2.0 + sin(t*6)*1.0
+	if life <= 0: queue_free()
 
-func _process(delta: float) -> void:
-	life -= delta
-	pulse_t += delta * 4.0
-	if mesh:
-		mesh.material_override.emission_energy_multiplier = 1.0 + sin(pulse_t) * 0.6
-	if life <= 0.0:
-		queue_free()
+func is_active() -> bool: return true

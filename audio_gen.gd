@@ -1,67 +1,76 @@
 extends Node
-# Синтез звуков в WAV (44100 Гц, 16 бит, моно)
+# Синтез звуков через AudioStreamWAV
+var cache := {}
+const RATE := 22050
 
-var _cache := {}
-const SR := 44100
-
-func _env(i: int, n: int, a: float) -> float:
-	var t := float(i) / n
-	return min(t / (a * n + 0.001), 1.0) * pow(1.0 - t, 1.5)
-
-func _tone(f: float, dur: float, vol: float, wave: String = "sin", noise: float = 0.0) -> PackedByteArray:
-	var n := int(dur * SR)
-	var buf := PackedByteArray(); buf.resize(n * 2)
-	var ph := 0.0
+func _tone(freq:float, dur:float, vol:float=0.5, decay:float=6.0, noise:=0.0) -> AudioStreamWAV:
+	var n := int(dur*RATE)
+	var data := PackedByteArray()
+	data.resize(n*2)
 	for i in n:
-		ph += f / SR
-		var s: float
-		match wave:
-			"saw": s = fmod(ph, 1.0) * 2.0 - 1.0
-			"square": s = 1.0 if fmod(ph, 1.0) < 0.5 else -1.0
-			_: s = sin(ph * TAU)
-		s += (randf() * 2.0 - 1.0) * noise
-		buf.encode_s16(i * 2, int(clamp(s * _env(i, n, 0.08), -1, 1) * 32000 * vol))
-	return buf
+		var t := float(i)/RATE
+		var v := sin(TAU*freq*t) * exp(-decay*t) * vol
+		if noise > 0: v += randf_range(-1,1)*noise*exp(-decay*t*2)*vol
+		var s := int(clamp(v,-1,1)*32767)
+		data.encode_s16(i*2, s)
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = RATE
+	w.data = data
+	return w
 
-func _play(buf: PackedByteArray, vol_db: float = 0.0) -> void:
-	var st := AudioStreamWAV.new()
-	st.format = AudioStreamWAV.FORMAT_16_BITS
-	st.mix_rate = SR
-	st.data = buf
+func _dur(freq:float, dur:float, vol:float=0.5) -> AudioStreamWAV:
+	var n := int(dur*RATE)
+	var data := PackedByteArray()
+	data.resize(n*2)
+	for i in n:
+		var t := float(i)/RATE
+		var v := sin(TAU*freq*t)*vol
+		var s := int(clamp(v,-1,1)*32767)
+		data.encode_s16(i*2, s)
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = RATE
+	w.data = data
+	return w
+
+func get_sound(key:String) -> AudioStream:
+	if cache.has(key): return cache[key]
+	var s: AudioStream
+	match key:
+		"hit": s = _tone(120, 0.4, 0.8, 12, 0.3)
+		"scream": s = _tone(600, 0.8, 0.5, 4, 0.1)
+		"sparks": s = _tone(2200, 0.3, 0.3, 14, 0.5)
+		"siren": s = _dur(440, 2.0, 0.4)
+		"whistle": s = _tone(180, 1.2, 0.6, 3)
+		"mor": s = _tone(60, 2.0, 0.9, 2, 0.2)
+		"heartbeat": s = _tone(70, 0.25, 0.7, 8)
+		"ding": s = _tone(880, 0.3, 0.5, 10)
+		"bad": s = _tone(200, 0.5, 0.6, 8)
+		"hook": s = _tone(300, 0.6, 0.7, 10, 0.2)
+		"pallet": s = _tone(90, 0.5, 0.8, 10, 0.4)
+		"gen_done": s = _tone(523, 1.0, 0.5, 4)
+		"stun": s = _tone(1400, 0.4, 0.5, 12, 0.3)
+		"zap": s = _tone(900, 0.4, 0.6, 12, 0.4)
+		"teleport": s = _tone(200, 0.5, 0.5, 6, 0.2)
+		_: s = _tone(440, 0.3)
+	cache[key] = s
+	return s
+
+func play(key:String, parent:Node, vol_db:=0.0):
 	var p := AudioStreamPlayer.new()
-	p.stream = st
+	p.stream = get_sound(key)
 	p.volume_db = vol_db
-	add_child(p)
+	parent.add_child(p)
 	p.play()
 	p.finished.connect(p.queue_free)
 
-func sfx(kind: String) -> void:
-	if _cache.has(kind) and randf() < 0.3:
-		pass
-	match kind:
-		"hit": _play(_tone(90, 0.25, 0.9, "square", 0.4))
-		"crunch": _play(_tone(70, 0.3, 0.8, "saw", 0.7))
-		"scream": _play(_tone(700, 0.7, 0.7, "saw", 0.2))
-		"sparks": _play(_tone(2400, 0.12, 0.35, "square", 0.9))
-		"siren":
-			var n := int(2.0 * SR); var buf := PackedByteArray(); buf.resize(n * 2)
-			for i in n:
-				var f := 500.0 + 350.0 * sin(float(i) / SR * PI * 2.0 / 2.0)
-				buf.encode_s16(i * 2, int(sin(fmod(f / SR, 1.0) * TAU) * _env(i, n, 0.2) * 26000))
-			_play(buf, -2.0)
-		"whistle": _play(_tone(420, 1.4, 0.8, "square", 0.1))
-		"mor":
-			var n := int(1.2 * SR); var buf := PackedByteArray(); buf.resize(n * 2)
-			for i in n:
-				var s := sin(float(i) / SR * 110.0 * TAU) + 0.5 * sin(float(i) / SR * 55.0 * TAU)
-				buf.encode_s16(i * 2, int(s * _env(i, n, 0.05) * 28000))
-			_play(buf, 2.0)
-		"heartbeat": _play(_tone(55, 0.5, 1.0, "sin", 0.05))
-		"stun": _play(_tone(1600, 0.6, 0.5, "saw", 0.5))
-		"check": _play(_tone(880, 0.08, 0.4))
-		"check_good": _play(_tone(1320, 0.12, 0.5))
-		"check_bad": _play(_tone(200, 0.4, 0.7, "square", 0.3))
-		"hook": _play(_tone(120, 0.4, 0.9, "saw", 0.3))
-		"step": _play(_tone(100, 0.07, 0.25, "square", 0.5))
-		"power": _play(_tone(220, 1.0, 0.9, "saw", 0.2))
-		"jump": _play(_tone(300, 0.2, 0.4, "sin", 0.1))
+func play3d(key:String, pos:Vector3, parent:Node, vol_db:=0.0):
+	var p := AudioStreamPlayer3D.new()
+	p.stream = get_sound(key)
+	p.volume_db = vol_db
+	p.max_distance = 80
+	parent.add_child(p)
+	p.global_position = pos
+	p.play()
+	p.finished.connect(p.queue_free)

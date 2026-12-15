@@ -1,74 +1,81 @@
 extends Control
+# Экран выбора персонажа: 4 карточки со способностями
+var cards: Array = []
+var start_btn: Button
+var back_btn: Button
+var title: Label
 
-var idx := 0
-var card_names := ["Эйнштейн", "Ньютон", "Тесла", "Дарвин"]
-var info: RichTextLabel
-var name_lbl: Label
-var passive_lbl: Label
-
-func _ready() -> void:
+func _ready():
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	var bg := ColorRect.new()
-	bg.color = Color(0.03, 0.04, 0.05)
+	bg.color = Color(0.05, 0.06, 0.08)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
-	var vb := VBoxContainer.new()
-	vb.set_anchors_preset(Control.PRESET_CENTER)
-	vb.custom_minimum_size = Vector2(760, 0)
-	vb.position = Vector2(get_viewport_rect().size.x / 2 - 380, 40)
-	add_child(vb)
-	var t := Label.new()
-	t.text = "ВЫБОР ВЫЖИВШЕГО"
-	t.add_theme_font_size_override("font_size", 32)
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vb.add_child(t)
-
-	var hb := HBoxContainer.new()
-	hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	vb.add_child(hb)
-	var prev := Button.new(); prev.text = "  <  "
-	prev.pressed.connect(func(): idx = (idx + 3) % 4; _update())
-	hb.add_child(prev)
+	title = Label.new()
+	title.text = "Выбор персонажа"
+	title.add_theme_font_size_override("font_size", 40)
+	title.position = Vector2(480, 30)
+	add_child(title)
 	for i in 4:
-		var b := Button.new()
-		b.text = card_names[i]
-		b.custom_minimum_size = Vector2(150, 56)
-		b.add_theme_font_size_override("font_size", 18)
-		var j := i
-		b.pressed.connect(func(): idx = j; _update())
-		hb.add_child(b)
-	var nxt := Button.new(); nxt.text = "  >  "
-	nxt.pressed.connect(func(): idx = (idx + 1) % 4; _update())
-	hb.add_child(nxt)
-
-	name_lbl = Label.new(); name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_lbl.add_theme_font_size_override("font_size", 28)
-	vb.add_child(name_lbl)
-	passive_lbl = Label.new(); passive_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	passive_lbl.add_theme_font_size_override("font_size", 16)
-	passive_lbl.add_theme_color_override("font_color", Color(0.7, 0.8, 0.7))
-	vb.add_child(passive_lbl)
-	info = RichTextLabel.new()
-	info.bbcode_enabled = true
-	info.custom_minimum_size = Vector2(760, 220)
-	vb.add_child(info)
-
-	var go := Button.new()
-	go.text = "В БОЙ!"
-	go.custom_minimum_size = Vector2(300, 56)
-	go.add_theme_font_size_override("font_size", 24)
-	go.pressed.connect(func():
-		GameState.selected_character = idx
+		var card := Panel.new()
+		card.position = Vector2(60 + i*300, 100)
+		card.size = Vector2(280, 400)
+		add_child(card)
+		var c = GameState.chars[i]
+		var name_l := Label.new()
+		name_l.text = c["name"]
+		name_l.position = Vector2(20, 15)
+		name_l.add_theme_font_size_override("font_size", 24)
+		card.add_child(name_l)
+		var desc := Label.new()
+		desc.text = c["desc"]
+		desc.position = Vector2(20, 55)
+		desc.size = Vector2(240, 60)
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc.add_theme_font_size_override("font_size", 18)
+		card.add_child(desc)
+		var abil := Label.new()
+		var txt := ""
+		for a in c["abilities"]:
+			txt += a["key"] + " — " + a["name"] + "\n" + a["desc"] + "\n\n"
+		abil.text = txt
+		abil.position = Vector2(20, 120)
+		abil.size = Vector2(245, 270)
+		abil.add_theme_font_size_override("font_size", 15)
+		card.add_child(abil)
+		var sel := Button.new()
+		sel.text = "Выбрать"
+		sel.position = Vector2(70, 350)
+		sel.size = Vector2(140, 40)
+		card.add_child(sel)
+		var idx := i
+		sel.pressed.connect(func():
+			GameState.selected = idx
+			_highlight())
+		cards.append(card)
+	_highlight()
+	# в режиме охотника выбор не нужен
+	if GameState.mode == "hunter":
+		for c2 in cards: c2.visible = false
+		GameState.selected = 0
+		title.text = "Вы играете за Чумного доктора"
+	start_btn = Button.new()
+	start_btn.text = "В БОЙ!"
+	start_btn.position = Vector2(540, 540)
+	start_btn.size = Vector2(200, 60)
+	start_btn.add_theme_font_size_override("font_size", 28)
+	start_btn.pressed.connect(func():
 		get_tree().change_scene_to_file("res://scenes/match.tscn"))
-	var wrap := CenterContainer.new(); wrap.add_child(go)
-	vb.add_child(wrap)
-	_update()
+	add_child(start_btn)
+	back_btn = Button.new()
+	back_btn.text = "Назад"
+	back_btn.position = Vector2(60, 540)
+	back_btn.size = Vector2(140, 50)
+	back_btn.pressed.connect(func():
+		get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
+	add_child(back_btn)
 
-func _update() -> void:
-	var c = GameState.characters[idx]
-	name_lbl.text = c["name"]
-	name_lbl.add_theme_color_override("font_color", c["color"])
-	passive_lbl.text = "Пассивно: " + c["passive"]
-	var txt := ""
-	for a in c["abilities"]:
-		txt += "[color=#aaffaa][b]" + a["key"] + "[/b] — " + a["name"] + "[/color]\n" + a["desc"] + "\n\n"
-	info.text = txt
+func _highlight():
+	for i in 4:
+		var pnl: Panel = cards[i]
+		pnl.modulate = Color(1,1,1) if i == GameState.selected else Color(0.6,0.6,0.6)

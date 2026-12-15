@@ -1,99 +1,129 @@
 extends Survivor
-# ИИ-союзник: чинит, спасает, лечит, кайтит, бежит к поезду
-
-var match_node: Node3D
-var goal: Vector3 = Vector3.ZERO
+class_name BotSurvivor
+# ИИ выжившего: чинит, спасает с крюка (один спасатель), лечит, кайтит через паллеты/окна, едет на поезде
+enum AI {REPAIR, FLEE, RESCUE, HEAL, BOARD, IDLE}
+var ai_state := AI.IDLE
+var ai_timer := 0.0
+var target: Node3D = null
 var think_t := 0.0
-var kite_dir := Vector3.ZERO
+var strafe_dir := 1.0
+var strafe_t := 0.0
 
-func _physics_process(delta: float) -> void:
-	if state == "escaped":
+func _ready():
+	super._ready()
+	is_local = false
+
+func _physics_process(dt):
+	think_t -= dt
+	strafe_t -= dt
+	if strafe_t <= 0:
+		strafe_dir = -strafe_dir
+		strafe_t = randf_range(0.6, 1.6)
+	if think_t <= 0:
+		think_t = randf_range(0.3, 0.7)
+		_think()
+	match ai_state:
+		AI.REPAIR:
+			if target and is_instance_valid(target) and not target.done:
+				var d := global_position.distance_to(target.global_position)
+				if d > 2.2:
+					_move_to(target.global_position)
+				else:
+					repairing = target
+					target.repair(dt * 0.12)
+					_walk_anim(dt)
+			else: ai_state = AI.IDLE
+		AI.RESCUE:
+			if target and is_instance_valid(target):
+				var d2 := global_position.distance_to(target.global_position)
+				if d2 > 2.2: _move_to(target.global_position)
+				else:
+					target.rescue(self)
+					ai_state = AI.REPAIR
+					target = null
+			else: ai_state = AI.IDLE
+		AI.HEAL:
+			if target and is_instance_valid(target):
+				var d3 := global_position.distance_to(target.global_position)
+				if d3 > 1.8: _move_to(target.global_position)
+				else: target.revive(); ai_state = AI.REPAIR; target = null
+			else: ai_state = AI.IDLE
+		AI.BOARD:
+			for tr in get_tree().get_nodes_in_group("trains"):
+				if tr.ready_state:
+					var d4 := global_position.distance_to(tr.global_position)
+					if d4 > 4: _move_to(tr.global_position)
+					else: tr.board(self)
+		AI.FLEE:
+			_flee(dt)
+		AI.IDLE:
+			repairing = null
+	super._physics_process(dt)
+
+func _think():
+	# приоритет: убегать при близком охотнике > спасать > лечить > чинить > поезд
+	var hunter := get_tree().get_first_node_in_group("hunter")
+	if hunter and global_position.distance_to(hunter.global_position) < 12:
+		ai_state = AI.FLEE
+		target = hunter
 		return
-	think_t -= delta
-	if think_t <= 0.0:
-		think_t = 0.4
-		_decide()
-	if state in ["downed", "hooked", "carried", "train"]:
-		super._physics_process(delta)
+	for h in get_tree().get_nodes_in_group("hooks"):
+		if h.victim:
+			ai_state = AI.RESCUE
+			target = h
+			return
+	for s in get_tree().get_nodes_in_group("survivors"):
+		if s.state == State.DOWNED:
+			ai_state = AI.HEAL
+			target = s
+			return
+	# способности ИИ
+	if randf() < 0.15:
+		use_ability_idx(randi() % 4)
+	var m = get_tree().get_first_node_in_group("match")
+	if m and m.gens_done >= m.GENS_TO_WIN:
+		ai_state = AI.BOARD
 		return
-	# движение к цели
-	var to_goal := goal - global_position
-	to_goal.y = 0
-	if to_goal.length() > 1.2:
-		set_meta("bot_dir", to_goal.normalized())
+	# ближайший недоделанный генератор
+	var best: Node3D = null; var bd := 1e9
+	for g in get_tree().get_nodes_in_group("generators"):
+		if g.done: continue
+		var d := global_position.distance_to(g.global_position)
+		if d < bd: bd = d; best = g
+	if best:
+		ai_state = AI.REPAIR
+		target = best
 	else:
-		set_meta("bot_dir", Vector3.ZERO)
-		# работа на цели
-		if state == "repair" and work_target and work_target.has_method("repair"):
-			work_target.repair(delta * 9.0 * gen_progress_gain, self)
-	super._physics_process(delta)
+		ai_state = AI.IDLE
 
-func _nearest(hook: bool) -> Node3D:
-	var best: Node3D = null
-	var bd := 1e9
-	for s in match_node.survivors:
-		if s == self:
-			continue
-		if hook and s.state == "hooked":
-			if s.global_position.distance_to(global_position) < bd:
-				bd = s.global_position.distance_to(global_position); best = s
-		elif not hook and s.state == "downed":
-			if s.global_position.distance_to(global_position) < bd:
-				bd = s.global_position.distance_to(global_position); best = s
-	return best
+func _flee(dt):
+	var hunter := target as Node3D
+	if not hunter: ai_state = AI.IDLE; return
+	var away := (global_position - hunter.global_position).normalized()
+	# искать паллету/окно рядом для кайта
+	var wp: Node3D = null; var wd := 10.0
+	for p in get_tree().get_nodes_in_group("pallets"):
+		if p.up and global_position.distance_to(p.global_position) < wd: wd = global_position.distance_to(p.global_position); wp = p
+	for w in get_tree().get_nodes_in_group("windows"):
+		if global_position.distance_to(w.global_position) < wd: wd = global_position.distance_to(w.global_position); wp = w
+	if wp:
+		_move_to(wp.global_position)
+		if global_position.distance_to(wp.global_position) < 2.0:
+			if wp is WindowFrame: wp.vault(self)
+			elif wp.up: wp.flip(self)
+			ai_state = AI.IDLE
+	else:
+		_move_to(global_position + (away * 5 + Vector3(away.z, 0, -away.x) * strafe_dir * 3))
 
-func _decide() -> void:
-	if state == "hooked" or state == "carried":
-		return
-	# спасение с крюка — приоритет
-	var hooked = _nearest(true)
-	if hooked:
-		state = "rescue"
-		goal = hooked.global_position
-		if global_position.distance_to(hooked.global_position) < 2.2:
-			hooked.state = "normal"
-			hooked.hp = 1.0
-			hooked.set_anim("idle")
-			hooked.hook_timer = -1.0
-			AudioGen.sfx("check_good")
-		return
-	# подъём лежащего и лечение
-	var downed = _nearest(false)
-	if downed and global_position.distance_to(downed.global_position) < 2.0:
-		downed.state = "normal"
-		downed.hp = max(downed.hp, 2.0)
-		downed.set_anim("idle")
-		AudioGen.sfx("check_good")
-		return
-	if downed:
-		goal = downed.global_position
-		return
-	# если охотник рядом — кайт
-	var h = match_node.hunter
-	if h and h.state != "carry" and global_position.distance_to(h.global_position) < 9.0:
-		kite_dir = (global_position - h.global_position)
-		kite_dir.y = 0
-		goal = global_position + kite_dir.normalized() * 12.0
-		# прыжок через паллету при шансах
-		return
-	# иначе чиним генератор
-	if state != "repair":
-		var best_g: Node3D = null
-		var bd := 1e9
-		for g in match_node.generators:
-			if g.done:
-				continue
-			var d: float = g.global_position.distance_to(global_position)
-			if d < bd:
-				bd = d; best_g = g
-		if best_g:
-			if bd < 2.0:
-				state = "repair"
-				work_target = best_g
-			else:
-				state = "walk_gen"
-				goal = best_g.global_position
-	if state == "walk_gen" and goal.length() > 0:
-		if global_position.distance_to(goal) < 2.0:
-			state = "repair"
-	
+func _move_to(pos:Vector3):
+	var dir := (pos - global_position)
+	dir.y = 0
+	if dir.length() > 0.2:
+		velocity.x = dir.normalized().x * 4.2
+		velocity.z = dir.normalized().z * 4.2
+		parts["body"].rotation.y = atan2(dir.x, dir.z) + PI
+
+func _walk_anim(dt):
+	walk_phase += dt*8
+	parts["leg0"].rotation.x = sin(walk_phase)*0.5
+	parts["leg1"].rotation.x = -sin(walk_phase)*0.5

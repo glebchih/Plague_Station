@@ -1,47 +1,54 @@
 extends Node3D
 class_name Hook
-# Крюк: столб, рычаг, кольцо, цепи; 60 сек на спасение, второй крюк = смерть
+# Крюк: столб, рычаг, кольцо, цепи; 60 сек, второе повешение — смерть
+var victim: Node3D = null
+var timer := 60.0
+var pole: MeshInstance3D
 
-var survivor: Survivor = null
-var timer := 0.0
-
-func build() -> void:
-	var wood := TextureGen.mat("wood")
-	var metal := TextureGen.mat("rust", 0.6)
-	var pole := MeshInstance3D.new()
-	var pm := CylinderMesh.new(); pm.top_radius = 0.09; pm.bottom_radius = 0.11; pm.height = 3.2
-	pole.mesh = pm; pole.material_override = wood; pole.position.y = 1.6
+func _ready():
+	add_to_group("hooks")
+	pole = MeshInstance3D.new()
+	var pm := BoxMesh.new(); pm.size = Vector3(0.12, 2.6, 0.12)
+	pole.mesh = pm
+	pole.material_override = TextureGen.mat("rust", 0.9, 0.3)
+	pole.position.y = 1.3
 	add_child(pole)
+	# рычаг
 	var lever := MeshInstance3D.new()
-	var lm := BoxMesh.new(); lm.size = Vector3(0.5, 0.08, 0.08)
-	lever.mesh = lm; lever.material_override = wood; lever.position = Vector3(0.15, 2.9, 0)
-	lever.rotation.z = -0.4
+	var lm := BoxMesh.new(); lm.size = Vector3(0.7, 0.06, 0.06)
+	lever.mesh = lm
+	lever.material_override = TextureGen.mat("rust", 0.9)
+	lever.position = Vector3(0.35, 2.2, 0)
 	add_child(lever)
+	# кольцо
 	var ring := MeshInstance3D.new()
-	var rm := TorusMesh.new(); rm.inner_radius = 0.08; rm.outer_radius = 0.13
-	ring.mesh = rm; ring.material_override = metal
-	ring.position = Vector3(0.5, 2.7, 0); ring.rotation.x = PI / 2
+	var rm := TorusMesh.new()
+	rm.inner_radius = 0.12; rm.outer_radius = 0.16
+	ring.mesh = rm
+	ring.material_override = TextureGen.mat("metal", 0.5, 0.6)
+	ring.position.y = 2.1
 	add_child(ring)
+	# цепи
 	for i in 2:
-		var chain := MeshInstance3D.new()
-		var cm2 := BoxMesh.new(); cm2.size = Vector3(0.04, 0.9, 0.04)
-		chain.mesh = cm2; chain.material_override = metal
-		chain.position = Vector3(0.5, 2.2 - i * 0.3, 0)
-		add_child(chain)
+		var ch := MeshInstance3D.new()
+		var cm := CylinderMesh.new(); cm.top_radius = 0.02; cm.bottom_radius = 0.02; cm.height = 0.9
+		ch.mesh = cm
+		ch.material_override = TextureGen.mat("metal", 0.5, 0.6)
+		ch.position = Vector3(0.06 if i==0 else -0.06, 2.55, 0)
+		add_child(ch)
 
-func _process(delta: float) -> void:
-	if survivor and not survivor.dead:
-		timer -= delta
-		if survivor.hp > 1.0:
-			survivor.hp = max(1.0, survivor.hp - delta * 2.0)
-		if timer <= 0.0:
-			# фаза борть -> смерть
-			if survivor.was_hooked:
-				survivor.dead = true
-				survivor.state = "escaped"
-				survivor.visible = false
-				survivor = null
-				get_tree().call_group("match", "check_game_over")
-			else:
-				survivor.was_hooked = true
-				survivor = null
+func hang(surv:Node3D):
+	if victim: return
+	victim = surv
+	timer = 60.0
+	surv.hook_at(self)
+
+func rescue(by:Node3D):
+	if not victim: return
+	victim.rescue_from_hook()
+	victim = null
+
+func _process(dt):
+	if victim and is_instance_valid(victim):
+		timer -= dt
+		if victim.state != victim.State.HOOKED: victim = null

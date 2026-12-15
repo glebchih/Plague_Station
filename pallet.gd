@@ -1,48 +1,59 @@
-extends StaticBody3D
+extends Node3D
 class_name Pallet
-# Паллета: стоящая / опрокинутая / сломанная; оглушает охотника
+# Паллета: опрокинуть (Space), перепрыгнуть; охотник ломает; оглушает на 3 сек
+var up := true
+var panel: MeshInstance3D
 
-var state := "standing"  # standing | fallen | broken
-var board: MeshInstance3D
-
-func build() -> void:
-	var wood := TextureGen.mat("wood")
-	board = MeshInstance3D.new()
-	var bm := BoxMesh.new(); bm.size = Vector3(2.2, 0.9, 0.12)
-	board.mesh = bm; board.material_override = wood
-	board.position.y = 0.95
-	board.rotation.y = PI / 2
-	add_child(board)
-	# ножки
-	for dx in [-0.9, 0.9]:
+func _ready():
+	add_to_group("pallets")
+	panel = MeshInstance3D.new()
+	var pm := BoxMesh.new(); pm.size = Vector3(1.4, 0.12, 0.9)
+	panel.mesh = pm
+	panel.material_override = TextureGen.mat("wood", 0.95)
+	add_child(panel)
+	# стойки
+	for i in 2:
 		var leg := MeshInstance3D.new()
-		var lm := BoxMesh.new(); lm.size = Vector3(0.12, 0.45, 0.5)
-		leg.mesh = lm; leg.material_override = wood
-		leg.position = Vector3(dx * 0.7, 0.22, 0)
+		var lm := BoxMesh.new(); lm.size = Vector3(0.1, 0.9, 0.08)
+		leg.mesh = lm
+		leg.material_override = TextureGen.mat("wood", 0.95)
+		leg.position = Vector3(0.5 if i==0 else -0.5, 0.45, 0)
 		add_child(leg)
-	var cs := CollisionShape3D.new()
-	var bs := BoxShape3D.new(); bs.size = Vector3(2.2, 1.0, 0.12)
-	cs.shape = bs; cs.position.y = 0.5; cs.rotation.y = PI / 2
-	add_child(cs)
 
-func tip_over(who: Node3D) -> void:
-	if state != "standing":
-		return
-	state = "fallen"
-	AudioGen.sfx("crunch")
-	var tw := create_tween()
-	tw.tween_property(board, "rotation:x", PI / 2, 0.28).set_trans(Tween.TRANS_BOUNCE)
-	tw.parallel().tween_property(board, "position:y", 0.12, 0.28)
-	var hunter = get_tree().get_first_node_in_group("hunter")
-	if hunter and hunter.global_position.distance_to(global_position) < 2.6:
-		hunter.stun_t = 3.0
-		AudioGen.sfx("stun")
+func flip_side() -> Vector3:
+	return global_position + Vector3(0,0,1.4)
 
-func break_pallet() -> void:
-	if state != "fallen":
-		return
-	state = "broken"
-	AudioGen.sfx("crunch")
+func landing_side() -> Vector3:
+	return global_position
+
+func flip(by:Node3D):
+	if not up: return
+	up = false
+	AudioGen.play3d("pallet", global_position, get_tree().current_scene)
 	var tw := create_tween()
-	tw.tween_property(board, "scale", Vector3(0.3, 0.15, 0.3), 0.4)
+	tw.tween_property(panel, "rotation:z", PI/2*0.98, 0.15).as_relative()
+	tw.tween_property(panel, "rotation:z", -0.03, 0.1).as_relative()
+	tw.parallel().tween_property(panel, "position:y", 0.3, 0.25)
+	# оглушение охотника, если он рядом
+	for h in get_tree().get_nodes_in_group("hunter"):
+		if h.global_position.distance_to(global_position) < 2.5:
+			h.stun(3.0)
+
+func vault(by:Node3D):
+	if not up: return
+	# дуга перелёта
+	var from := by.global_position
+	var dir := (global_position - from).normalized()
+	var to := global_position + dir * 2.2
+	var tw := by.create_tween()
+	tw.tween_property(by, "global_position", from + dir*0.7 + Vector3(0,1.1,0), 0.22)
+	tw.tween_property(by, "global_position", to, 0.22)
+
+func break_pallet():
+	if up: return
+	AudioGen.play3d("pallet", global_position, get_tree().current_scene)
+	var tw := create_tween()
+	tw.tween_property(panel, "scale:y", 0.15, 0.3)
 	tw.tween_callback(queue_free)
+
+func is_active() -> bool: return true

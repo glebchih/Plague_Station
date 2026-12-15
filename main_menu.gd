@@ -1,90 +1,70 @@
 extends Control
+# Главное меню: фон-аватарка (Чумной доктор), выбор режима, правила
+var bg: TextureRect
+var title: Label
+var btn_surv: Button
+var btn_hunt: Button
+var btn_rules: Button
+var rules_panel: Panel
+var rules_label: Label
 
-var panel: PanelContainer
-var rules_panel: PanelContainer
-var mode_survivor: Button
-var mode_hunter: Button
-
-func _ready() -> void:
-	# Фон — фото Чумного доктора
-	var bg := TextureRect.new()
-	bg.texture = load("res://assets/menu_bg.png")
+func _ready():
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	bg = TextureRect.new()
+	bg.texture = load("res://assets/menu_bg.jpg")
 	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
+	# затемнение
 	var dim := ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.45)
+	dim.color = Color(0, 0, 0, 0.35)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
-
-	var vb := VBoxContainer.new()
-	vb.set_anchors_preset(Control.PRESET_CENTER)
-	vb.custom_minimum_size = Vector2(520, 0)
-	vb.position = Vector2(get_viewport_rect().size.x / 2 - 260, 90)
-	add_child(vb)
-
-	var title := Label.new()
-	title.text = "P L A G U E   S T A T I O N"
-	title.add_theme_font_size_override("font_size", 44)
-	title.add_theme_color_override("font_color", Color(0.75, 0.85, 0.70))
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vb.add_child(title)
-	var sub := Label.new()
-	sub.text = "Мёртвая станция ждёт"
-	sub.add_theme_font_size_override("font_size", 18)
-	sub.add_theme_color_override("font_color", Color(0.6, 0.7, 0.6))
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vb.add_child(sub)
-	vb.add_child(HSeparator.new())
-
-	mode_survivor = _mode_btn("Играть ЗА ВЫЖИВШЕГО (с командой ИИ)")
-	mode_survivor.pressed.connect(func(): GameState.mode = "survivor"; get_tree().change_scene_to_file("res://scenes/character_select.tscn"))
-	vb.add_child(mode_survivor)
-	mode_hunter = _mode_btn("Играть ЗА ЧУМНОГО ДОКТОРА (боты-выжившие)")
-	mode_hunter.pressed.connect(func(): GameState.mode = "hunter"; get_tree().change_scene_to_file("res://scenes/match.tscn"))
-	vb.add_child(mode_hunter)
-
-	var rules := _btn("Правила")
-	rules.pressed.connect(func(): rules_panel.visible = true)
-	vb.add_child(rules)
-
-	rules_panel = PanelContainer.new()
+	title = Label.new()
+	title.text = "PLAGUE  STATION"
+	title.add_theme_font_size_override("font_size", 72)
+	title.add_theme_color_override("font_color", Color(0.8, 0.95, 0.85))
+	title.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	title.position = Vector2(340, 60)
+	add_child(title)
+	btn_surv = _btn("Играть за выжившего", Vector2(490, 300))
+	btn_surv.pressed.connect(func():
+		GameState.mode = "survivor"
+		get_tree().change_scene_to_file("res://scenes/character_select.tscn"))
+	btn_hunt = _btn("Играть за Чумного доктора", Vector2(490, 380))
+	btn_hunt.pressed.connect(func():
+		GameState.mode = "hunter"
+		get_tree().change_scene_to_file("res://scenes/character_select.tscn"))
+	btn_rules = _btn("Правила", Vector2(490, 460))
+	btn_rules.pressed.connect(_toggle_rules)
+	rules_panel = Panel.new()
+	rules_panel.position = Vector2(190, 150)
+	rules_panel.size = Vector2(900, 420)
 	rules_panel.visible = false
-	rules_panel.set_anchors_preset(Control.PRESET_CENTER)
-	rules_panel.custom_minimum_size = Vector2(700, 0)
 	add_child(rules_panel)
-	var rl := Label.new()
-	rl.text = """ПРАВИЛА
+	rules_label = Label.new()
+	rules_label.text = """Правила:
+• WASD — движение, мышь — камера, Ctrl — присед
+• Q — чинить генератор (с проверкой навыка на ПРОБЕЛ)
+• E — спасти с крюка, поднять/лечить, сесть на поезд; охотнику — поднять/повесить
+• ПРОБЕЛ — опрокинуть паллету, перепрыгнуть паллету/окно; охотник ломает паллеты ПРОБЕЛОМ
+• R, F, G, T — способности; ЛКМ — удар охотника
+• Победа выживших: починить 5 из 7 генераторов и сесть на поезд (удерживать E 15 сек)
+• На крюке 60 секунд; второе повешение — смерть
+• Способности охотника: облако чумы, шприц, барьер «Изоляция», ультимейт «МОР»"""
+	rules_label.position = Vector2(20, 20)
+	rules_label.add_theme_font_size_override("font_size", 22)
+	rules_panel.add_child(rules_label)
 
-• Выжившие: почините 5 из 7 генераторов. Генераторы стоят у построек.
-• После 5 генераторов включится электричество — поезда готовы.
-• Сядьте на поезд (удерживайте E 15 сек), чтобы сбежать.
-• Удар охотника — минус 4 HP. При 0 HP вы падаете.
-• Охотник несёт вас на крюк. У команды 60 сек на спасение (E).
-• Второе повешение — смерть персонажа.
-• WASD — движение, мышь — камера, Ctrl — присед.
-• Q — чинить генератор. E — взаимодействие (спасение, лечение, поезд).
-• ПРОБЕЛ — опрокинуть паллету / перепрыгнуть паллету или окно.
-  (Охотник ломает паллеты ПРОБЕЛОМ.)
-• R, F, G, T — способности персонажа.
-• Следите за проверкой навыка: ПРОБЕЛ, когда стрелка в зелёной зоне!
-• Спрятаться можно присев за препятствием.
-
-Управление охотника: ЛКМ — удар, E — поднять/повесить,
-ПРОБЕЛ — сломать паллету, R/F/G/T — способности."""
-	rl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	rl.add_theme_font_size_override("font_size", 16)
-	rules_panel.add_child(rl)
-
-func _btn(t: String) -> Button:
+func _btn(text:String, pos:Vector2) -> Button:
 	var b := Button.new()
-	b.text = t
-	b.custom_minimum_size = Vector2(520, 48)
-	b.add_theme_font_size_override("font_size", 20)
+	b.text = text
+	b.position = pos
+	b.size = Vector2(300, 54)
+	b.add_theme_font_size_override("font_size", 24)
+	add_child(b)
 	return b
 
-func _mode_btn(t: String) -> Button:
-	var b := _btn(t)
-	b.add_theme_color_override("font_color", Color(0.9, 0.9, 0.75))
-	return b
+func _toggle_rules():
+	rules_panel.visible = not rules_panel.visible
